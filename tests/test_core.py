@@ -254,3 +254,18 @@ def test_clip_roundtrip():
     assert c2.edited_words[0].text == "a" and c2.hashtags == ["#x"] and c2.id == c.id
     tr = make_transcript()
     assert Transcript.from_dict(json.loads(json.dumps(tr.to_dict()))).words[3].text == tr.words[3].text
+
+
+def test_edited_words_survive_range_extension():
+    tr = make_transcript()
+    words = tr.words
+    clip = Clip(words[5].start, words[15].end)
+    inside = clip.caption_words(tr)
+    clip.edited_words = retime_words(inside, " ".join(w.text for w in inside).replace(inside[0].text, "KORRIGIERT"))
+    # Clip nach vorne und hinten erweitern -> Korrektur bleibt, neue Wörter kommen aus dem Transkript
+    clip.start, clip.end = words[2].start, words[20].end
+    got = clip.caption_words(tr)
+    texts = [w.text for w in got]
+    assert "KORRIGIERT" in texts
+    assert texts[0] == words[2].text and texts[-1] == words[20].text
+    assert all(a.start <= b.start for a, b in zip(got, got[1:]))

@@ -95,6 +95,34 @@ def _nvidia_smi() -> tuple[str, float]:
         return "", 0.0
 
 
+CUDA_LIBS_WIN = (("cublas64_12.dll",), ("cudnn_ops64_9.dll", "cudnn64_9.dll"))
+CUDA_LIBS_LINUX = (("libcublas.so.12",), ("libcudnn_ops.so.9", "libcudnn.so.9"))
+
+
+def _cuda_libs_ok() -> bool:
+    """cuBLAS + cuDNN müssen ladbar sein. Fehlen sie, würde CTranslate2 den Prozess hart beenden
+    (nicht abfangbar) - deshalb vorher prüfen und dann lieber die CPU nutzen."""
+    import ctypes
+
+    groups = CUDA_LIBS_WIN if paths.IS_WINDOWS else CUDA_LIBS_LINUX
+    loader = getattr(ctypes, "WinDLL", ctypes.CDLL) if paths.IS_WINDOWS else ctypes.CDLL
+    for alternatives in groups:
+        ok = False
+        for name in alternatives:
+            try:
+                loader(name)
+                ok = True
+                break
+            except OSError:
+                continue
+        if not ok:
+            log.warning("NVIDIA-GPU gefunden, aber %s fehlt - Transkription läuft auf der CPU. "
+                        "Für GPU-Beschleunigung CUDA 12 + cuDNN 9 installieren oder den CUDA-Build nutzen.",
+                        alternatives[0])
+            return False
+    return True
+
+
 @lru_cache(maxsize=1)
 def detect() -> Hardware:
     register_cuda_dlls()
@@ -103,6 +131,8 @@ def detect() -> Hardware:
         import ctranslate2
 
         count = ctranslate2.get_cuda_device_count()
+        if count and not _cuda_libs_ok():
+            count = 0
     except Exception as exc:
         log.debug("CUDA-Erkennung fehlgeschlagen: %s", exc)
     name, vram = _nvidia_smi() if count else ("", 0.0)

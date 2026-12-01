@@ -11,6 +11,13 @@ os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
 CLI_COMMANDS = {"process", "check", "setup", "-h", "--help", "--version"}
 
+# Fensterlose .exe (PyInstaller, console=False): stdout/stderr sind None -> Bibliotheken, die trotzdem
+# schreiben (Fortschrittsbalken, print), würden abstürzen.
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+
 
 def main() -> int:
     args = sys.argv[1:]

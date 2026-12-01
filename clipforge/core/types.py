@@ -125,9 +125,16 @@ class Clip:
         return max(0.0, self.end - self.start)
 
     def caption_words(self, transcript: Transcript) -> list[Word]:
-        if self.edited_words is not None:
-            return [w for w in self.edited_words if w.end > self.start and w.start < self.end]
-        return transcript.words_between(self.start, self.end)
+        base = transcript.words_between(self.start, self.end)
+        if self.edited_words is None:
+            return base
+        if not self.edited_words:
+            return []
+        a, b = self.edited_words[0].start, self.edited_words[-1].end
+        before = [w for w in base if w.end <= a + 1e-3]
+        after = [w for w in base if w.start >= b - 1e-3]
+        inside = [w for w in self.edited_words if w.end > self.start and w.start < self.end]
+        return before + inside + after
 
     def to_dict(self) -> dict:
         d = asdict(self)
