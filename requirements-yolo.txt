@@ -1,0 +1,2 @@
+# Optional: YOLO-Personenerkennung als alternative Gesichts-/Personenverfolgung (groß, zieht PyTorch nach)
+ultralytics>=8.2

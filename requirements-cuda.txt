@@ -1,0 +1,3 @@
+# Optional: NVIDIA-Bibliotheken für GPU-Transkription (CUDA 12). Ohne diese läuft alles auf der CPU.
+nvidia-cublas-cu12
+nvidia-cudnn-cu12>=9,<10
