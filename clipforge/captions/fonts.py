@@ -32,7 +32,7 @@ def system_font_dirs() -> list[Path]:
     return [d for d in dirs if d.is_dir()]
 
 
-def _font_names(path: Path) -> list[str]:
+def font_names(path: Path) -> list[str]:
     """Familien-/Vollnamen einer Fontdatei (über Pillow/FreeType)."""
     try:
         from PIL import ImageFont
@@ -52,7 +52,7 @@ def _scan(dirs: list[Path]) -> dict[str, str]:
     for d in dirs:
         for p in d.rglob("*"):
             if p.suffix.lower() in FONT_EXT:
-                for name in _font_names(p):
+                for name in font_names(p):
                     index.setdefault(name, str(p))
     return index
 

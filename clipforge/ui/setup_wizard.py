@@ -37,7 +37,7 @@ class OllamaPullDialog(QDialog):
         def work(progress, cancel):
             if not llm_mod.ollama_status(url)["running"]:
                 progress(-1, "Starte Ollama …")
-                llm_mod.start_ollama_server()
+                llm_mod.start_ollama_server(url)
             llm_mod.pull_ollama_model(url, model, progress, cancel)
 
         self.job = Job("Ollama-Download", work)

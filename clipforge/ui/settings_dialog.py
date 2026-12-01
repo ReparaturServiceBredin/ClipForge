@@ -230,6 +230,10 @@ class SettingsDialog(QDialog):
         self.ed_fonts = QLineEdit(self.s.custom_fonts_dir)
         self.ed_fonts.setPlaceholderText("Ordner mit eigenen .ttf/.otf-Dateien")
         f.addRow("Eigene Fonts", _path_row(self.ed_fonts, "Font-Ordner wählen"))
+        btn_font = QPushButton("Font-Datei hinzufügen …")
+        btn_font.setToolTip("Kopiert eine .ttf/.otf-Datei in den Ordner für eigene Fonts")
+        btn_font.clicked.connect(self._add_font_file)
+        f.addRow("", btn_font)
         self.sp_words = QSpinBox(minimum=0, maximum=12, value=self.s.caption_max_words)
         self.sp_words.setSpecialValueText("aus Preset")
         f.addRow("Max. Wörter pro Einblendung", self.sp_words)
@@ -267,6 +271,26 @@ class SettingsDialog(QDialog):
             ENCODER_LABELS.get(x, x) for x in (r or []))))
         f.addRow("", lbl)
         return w
+
+    def _add_font_file(self) -> None:
+        src, _ = QFileDialog.getOpenFileName(self, "Font-Datei wählen", "", "Fonts (*.ttf *.otf *.ttc)")
+        if not src:
+            return
+        from pathlib import Path
+
+        try:
+            dst = fonts_mod.install_custom_font(Path(src), self.ed_fonts.text().strip())
+        except OSError as exc:
+            QMessageBox.warning(self, "Font", f"Font konnte nicht kopiert werden:\n{exc}")
+            return
+        self.ed_fonts.setText(str(dst.parent))
+        names = fonts_mod.font_names(dst)
+        for n in names:
+            if self.cb_font.findText(n) < 0:
+                self.cb_font.addItem(n, n)
+        if names:
+            self.cb_font.setEditText(names[0])
+        QMessageBox.information(self, "Font", f"Font hinzugefügt: {', '.join(names) or dst.name}")
 
     # ------------------------------------------------------------------ Ollama
     def _test_ollama(self) -> None:

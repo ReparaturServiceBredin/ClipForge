@@ -17,6 +17,7 @@ from ..captions import presets as cap_presets
 from ..config import paths
 from ..config.logging_setup import log_file_path
 from ..config.settings import ASPECTS, Settings, save_settings
+from ..core.jobs import UserError
 from ..core.types import Clip, Transcript
 from ..ingest.media import SUPPORTED_EXTENSIONS, is_supported
 from ..ingest.youtube import is_url
@@ -468,18 +469,26 @@ class MainWindow(QMainWindow):
                 p = pipe.open_source(source, Stage(progress, 0, 0.1, "Import"), cancel)
             t = pipe.transcribe(p, Stage(progress, 0.1, 0.7, "Transkription"), cancel, force=force_transcript)
             if p.clips and not (force_analysis or force_transcript):
-                return p, t
-            pipe.analyze(p, t, Stage(progress, 0.7, 1.0, "KI-Analyse"), cancel,
-                         force=force_analysis or force_transcript)
-            return p, t
+                return p, t, None
+            try:
+                pipe.analyze(p, t, Stage(progress, 0.7, 1.0, "KI-Analyse"), cancel,
+                             force=force_analysis or force_transcript)
+            except UserError as exc:
+                # Transkript ist fertig -> Projekt trotzdem laden, Fehler danach anzeigen
+                return p, t, exc
+            return p, t, None
 
         self._start_job("Analyse", work, self._on_analysis_done)
 
     def _on_analysis_done(self, result) -> None:
-        project, transcript = result
+        project, transcript, error = result
         self.load_project(project, transcript)
-        self._status(f"{len(project.clips)} Clips gefunden – wähle einen Clip zur Bearbeitung.")
         self.progress.setValue(1000)
+        if error is not None:
+            self._on_failed(error.args[0] if error.args else str(error),
+                            error.hint + "\n\nNach dem Anpassen der Einstellungen: „Neu analysieren“.")
+            return
+        self._status(f"{len(project.clips)} Clips gefunden – wähle einen Clip zur Bearbeitung.")
 
     def load_project(self, project: Project, transcript: Transcript | None) -> None:
         self.project = project

@@ -109,7 +109,7 @@ def ollama_has_model(models: list[str], wanted: str) -> bool:
     return any(m == w or m == wanted for m in models)
 
 
-def start_ollama_server() -> bool:
+def start_ollama_server(url: str = "http://127.0.0.1:11434") -> bool:
     """Versucht 'ollama serve' im Hintergrund zu starten (falls installiert, aber nicht aktiv)."""
     exe = ollama_executable()
     if not exe:
@@ -124,7 +124,7 @@ def start_ollama_server() -> bool:
         return False
     for _ in range(20):
         time.sleep(0.5)
-        if ollama_status("http://127.0.0.1:11434")["running"]:
+        if ollama_status(url)["running"]:
             return True
     return False
 
@@ -232,7 +232,7 @@ def make_client(settings: Settings) -> LLMClient | None:
     st = ollama_status(settings.ollama_url)
     if not st["running"] and st["installed"]:
         log.info("Ollama ist installiert, aber nicht gestartet - starte 'ollama serve' ...")
-        start_ollama_server()
+        start_ollama_server(settings.ollama_url)
         st = ollama_status(settings.ollama_url)
     if not st["running"]:
         raise UserError(
