@@ -44,11 +44,23 @@ LANG_NAMES = {"de": "German (Deutsch)", "en": "English", "fr": "French", "es": "
               "nl": "Dutch", "pt": "Portuguese", "pl": "Polish", "tr": "Turkish"}
 
 
+LANG_EXAMPLES = {
+    "de": '{"title": "<packender deutscher Titel>", "hook": "<erster Satz des Clips>", '
+          '"reason": "<eigener kurzer deutscher Satz: warum genau DIESER Moment viral geht>", '
+          '"hashtags": ["#<deutsches Thema>", "..."]}',
+    "en": '{"title": "<catchy English title>", "hook": "<first sentence of the clip>", '
+          '"reason": "<your own short sentence: why THIS moment goes viral>", "hashtags": ["#<topic>", "..."]}',
+}
+
+
 def build_user_prompt(lines: list[str], n: int, min_len: float, max_len: float, language: str) -> str:
     lang = LANG_NAMES.get(language, language)
+    example = LANG_EXAMPLES.get(language, "")
     return (
-        f"Transcript language: {lang}. Write title, hook, reason and hashtags in {lang}.\n"
-        f"Find {n} clips. Each clip must be between {min_len:.0f} and {max_len:.0f} seconds long. "
+        f"Transcript language: {lang}. Write title, hook, reason and hashtags in {lang} - "
+        f"ALL text fields, including \"reason\", must be in {lang}.\n"
+        + (f"Text fields per clip (write individual content for each clip): {example}\n" if example else "")
+        + f"Find {n} clips. Each clip must be between {min_len:.0f} and {max_len:.0f} seconds long. "
         "Clips must not overlap.\n\nTRANSCRIPT (format: [start-end] sentence):\n" + "\n".join(lines)
     )
 
