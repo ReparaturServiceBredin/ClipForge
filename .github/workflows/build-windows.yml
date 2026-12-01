@@ -1,0 +1,55 @@
+name: Windows-Build (exe + Installer)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**", "main"]
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Inno Setup bereitstellen
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: build.bat (venv, Pakete, FFmpeg, Tests, PyInstaller, Installer)
+        shell: cmd
+        run: build.bat
+
+      - name: Portable-Version zippen
+        shell: pwsh
+        run: Compress-Archive -Path dist\ClipForge -DestinationPath ClipForge-portable-win64.zip -CompressionLevel Optimal
+
+      - name: Installer hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipForge-Setup
+          path: installer_output/*.exe
+          if-no-files-found: error
+
+      - name: Portable-Version hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipForge-portable-win64
+          path: ClipForge-portable-win64.zip
+          if-no-files-found: error
+
+      - name: Release anlegen (nur bei Tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            installer_output/*.exe
+            ClipForge-portable-win64.zip
