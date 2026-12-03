@@ -74,6 +74,9 @@ class Settings:
     quality: int = 20  # CRF-ähnlich (niedriger = besser)
     audio_bitrate: str = "192k"
     write_txt: bool = True
+    # Updates
+    auto_update_check: bool = True
+    skipped_version: str = ""
     # UI
     window_geometry: str = ""
     last_open_dir: str = ""

@@ -59,6 +59,8 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; Tasks: deskto
 
 [Run]
 Filename: "{app}\{#MyAppExe}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
+; Nach einem Auto-Update (stille Installation) ClipForge automatisch wieder starten
+Filename: "{app}\{#MyAppExe}"; Flags: nowait; Check: WizardSilent
 
 [UninstallDelete]
 ; Projekte, Modelle und Einstellungen in %APPDATA%\ClipForge bleiben bewusst erhalten.

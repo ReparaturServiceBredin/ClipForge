@@ -381,6 +381,9 @@ class MainWindow(QMainWindow):
         a.triggered.connect(lambda: self._open_dir(log_file_path().parent))
         m.addAction(a)
         m = mb.addMenu("&Hilfe")
+        a = QAction("Nach Updates suchen …", self)
+        a.triggered.connect(self._check_updates)
+        m.addAction(a)
         a = QAction("Über ClipForge", self)
         a.triggered.connect(self._about)
         m.addAction(a)
@@ -876,6 +879,11 @@ class MainWindow(QMainWindow):
     def _open_dir(self, path: Path) -> None:
         Path(path).mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def _check_updates(self) -> None:
+        from .updater import check_updates
+
+        check_updates(self, self.settings, manual=True)
 
     def _about(self) -> None:
         QMessageBox.about(self, f"Über {APP_NAME}",

@@ -327,3 +327,40 @@ def test_ass_hook_and_credit_overlay():
     assert "Style: Hook," in text and "Style: Credit," in text
     assert ",Hook,,0,0,0,," in text and "0:00:03.00" in text
     assert "Quelle: YouTube · X" in text
+
+
+# ---------------------------------------------------------------- Auto-Update
+def test_update_version_compare(monkeypatch):
+    from clipforge import update
+
+    assert update.is_newer("v1.0.1", "1.0.0")
+    assert update.is_newer("1.1", "1.0.9")
+    assert not update.is_newer("v1.0.0", "1.0.0")
+    assert not update.is_newer("0.9.9", "1.0.0")
+    assert update.parse_version("v2.3.4-beta") == (2, 3, 4)
+
+
+def test_update_check_parses_release(monkeypatch):
+    import io
+    import json
+
+    from clipforge import update
+
+    payload = {"tag_name": "v9.0.0", "body": "Neu: Updater", "html_url": "https://example.invalid/r",
+               "assets": [{"name": "ClipForge-portable-win64.zip", "browser_download_url": "https://x/zip"},
+                          {"name": "ClipForge-Setup-9.0.0.exe", "browser_download_url": "https://x/setup.exe",
+                           "size": 123}]}
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(update.urllib.request, "urlopen", lambda *a, **k: Resp(json.dumps(payload).encode()))
+    info = update.check_for_update()
+    assert info and info.version == "9.0.0" and info.setup_url.endswith("setup.exe") and info.setup_size == 123
+    payload["tag_name"] = "v0.0.1"
+    assert update.check_for_update() is None
+    assert not update.can_self_update(info)  # nicht installiert (Tests laufen nicht als exe)

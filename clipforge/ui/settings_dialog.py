@@ -299,6 +299,9 @@ class SettingsDialog(QDialog):
         self.ck_txt = QCheckBox(".txt mit Titel- und Hashtag-Vorschlägen schreiben")
         self.ck_txt.setChecked(self.s.write_txt)
         f.addRow("", self.ck_txt)
+        self.ck_update = QCheckBox("Beim Start automatisch nach Updates suchen")
+        self.ck_update.setChecked(self.s.auto_update_check)
+        f.addRow("Updates", self.ck_update)
         lbl = QLabel("…")
         lbl.setObjectName("Subtle")
         from ..render.encoders import available_encoders
@@ -398,6 +401,7 @@ class SettingsDialog(QDialog):
         s.quality = self.sp_quality.value()
         s.audio_bitrate = self.cb_abr.currentData()
         s.write_txt = self.ck_txt.isChecked()
+        s.auto_update_check = self.ck_update.isChecked()
         s.jump_cuts = self.ck_cuts.isChecked()
         s.max_pause = self.sp_pause.value()
         s.remove_fillers = self.ck_fillers.isChecked()

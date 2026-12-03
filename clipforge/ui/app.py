@@ -76,4 +76,10 @@ def run_gui(argv: list[str] | None = None) -> int:
     args = [a for a in (argv or []) if not a.startswith("-")]
     if args:
         win.import_source(args[0])
+    if settings.auto_update_check and paths.is_frozen():
+        from PySide6.QtCore import QTimer
+
+        from .updater import check_updates
+
+        QTimer.singleShot(4000, lambda: check_updates(win, settings))
     return app.exec()

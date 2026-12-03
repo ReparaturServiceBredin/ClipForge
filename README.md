@@ -184,6 +184,16 @@ GUI-Durchlauf testet `tests\gui_smoke.py`.
 YOLO als Detektor ist optional (`pip install -r requirements-yolo.txt`; zieht PyTorch nach und wird deshalb nicht
 standardmäßig in die exe gepackt).
 
+### Updates
+
+ClipForge prüft beim Start (abschaltbar unter *Einstellungen → Export*) und über *Hilfe → Nach Updates suchen*
+die neueste Version auf der GitHub-Release-Seite. Bei der installierten Version lädt „Jetzt aktualisieren“ das neue
+Setup herunter, installiert es still und startet ClipForge neu. Projekte, Modelle und Einstellungen bleiben erhalten.
+Die portable Version öffnet stattdessen die Download-Seite.
+
+Ein neues Release entsteht, wenn ein Tag `vX.Y.Z` gepusht wird. Der Build übernimmt die Versionsnummer aus dem Tag
+und hängt Setup und Portable-ZIP an das Release.
+
 ## Einstellungen
 
 Gespeichert in `%APPDATA%\ClipForge\settings.json` und in der App unter *Bearbeiten → Einstellungen* änderbar:
