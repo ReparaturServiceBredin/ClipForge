@@ -1,4 +1,4 @@
-"""Einstellungsdialog (Allgemein, Transkription, KI, Reframing, Untertitel, Export)."""
+"""Einstellungsdialog (Allgemein, Transkription, KI, Reframing, Untertitel, Schnitt, Export)."""
 from __future__ import annotations
 
 import copy
@@ -66,6 +66,7 @@ class SettingsDialog(QDialog):
         tabs.addTab(self._tab_ai(), "KI-Analyse")
         tabs.addTab(self._tab_reframe(), "Reframing")
         tabs.addTab(self._tab_captions(), "Untertitel")
+        tabs.addTab(self._tab_edit(), "Schnitt & Overlays")
         tabs.addTab(self._tab_export(), "Export")
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self._accept)
@@ -248,6 +249,41 @@ class SettingsDialog(QDialog):
         f.addRow("", self.ck_emoji)
         return w
 
+    def _tab_edit(self) -> QWidget:
+        w = QWidget()
+        f = QFormLayout(w)
+        self.ck_cuts = QCheckBox("Sprechpausen automatisch herausschneiden (Jump-Cuts)")
+        self.ck_cuts.setChecked(self.s.jump_cuts)
+        f.addRow("Schnitt", self.ck_cuts)
+        self.sp_pause = QDoubleSpinBox(minimum=0.15, maximum=2.0, singleStep=0.05, decimals=2, suffix=" s",
+                                       value=self.s.max_pause)
+        self.sp_pause.setToolTip("Pausen, die länger sind, werden gekürzt. Kleiner = schnellerer, dichterer Clip.")
+        f.addRow("Pausen schneiden ab", self.sp_pause)
+        self.ck_fillers = QCheckBox("Füllwörter entfernen („äh“, „ähm“, „uh“, „um“)")
+        self.ck_fillers.setChecked(self.s.remove_fillers)
+        f.addRow("", self.ck_fillers)
+        self.ck_zoom = QCheckBox("Zoom-Sprünge an den Schnitten (Punch-in)")
+        self.ck_zoom.setChecked(self.s.punch_in)
+        f.addRow("", self.ck_zoom)
+        self.ck_hook = QCheckBox("Clip-Titel als Hook-Textbox am Anfang einblenden")
+        self.ck_hook.setChecked(self.s.hook_overlay)
+        f.addRow("Hook-Titel", self.ck_hook)
+        self.sp_hook = QDoubleSpinBox(minimum=1.0, maximum=10.0, singleStep=0.5, decimals=1, suffix=" s",
+                                      value=self.s.hook_seconds)
+        f.addRow("Hook-Dauer", self.sp_hook)
+        self.ck_credit = QCheckBox("Quellenangabe klein oben im Video einblenden")
+        self.ck_credit.setChecked(self.s.credit_enabled)
+        f.addRow("Quelle", self.ck_credit)
+        self.ed_credit_default = QLineEdit(self.s.credit_default)
+        self.ed_credit_default.setPlaceholderText("z. B. @deinkanal – gilt, wenn das Projekt keine eigene Quelle hat")
+        f.addRow("Standard-Quelle", self.ed_credit_default)
+        hint = QLabel("Bei YouTube-Links wird die Quelle (Plattform · Kanal) automatisch übernommen und kann "
+                      "im Hauptfenster pro Projekt geändert werden.")
+        hint.setWordWrap(True)
+        hint.setObjectName("Subtle")
+        f.addRow("", hint)
+        return w
+
     def _tab_export(self) -> QWidget:
         w = QWidget()
         f = QFormLayout(w)
@@ -362,6 +398,14 @@ class SettingsDialog(QDialog):
         s.quality = self.sp_quality.value()
         s.audio_bitrate = self.cb_abr.currentData()
         s.write_txt = self.ck_txt.isChecked()
+        s.jump_cuts = self.ck_cuts.isChecked()
+        s.max_pause = self.sp_pause.value()
+        s.remove_fillers = self.ck_fillers.isChecked()
+        s.punch_in = self.ck_zoom.isChecked()
+        s.hook_overlay = self.ck_hook.isChecked()
+        s.hook_seconds = self.sp_hook.value()
+        s.credit_enabled = self.ck_credit.isChecked()
+        s.credit_default = self.ed_credit_default.text().strip()
         if s.llm_provider == "openai" and not s.openai_api_key:
             QMessageBox.warning(self, "API-Key fehlt", "Für OpenAI wird ein API-Key benötigt.")
             return

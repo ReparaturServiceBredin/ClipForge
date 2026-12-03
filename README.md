@@ -17,7 +17,9 @@ Video / YouTube-Link ─► Transkription (Whisper) ─► KI-Highlights (Ollama
 | **Highlights** | Ollama (Standard `qwen2.5:7b`, alternativ `llama3.1:8b`) analysiert das Transkript in 10-Minuten-Abschnitten und findet 5–15 Clips von 15–90 s (einstellbar) mit Titel, Hook, Begründung, Viral Score 0–100 und Hashtags. Die Ausgabe ist striktes JSON mit Schema-Validierung; bei kaputtem JSON wird mit Fehlerrückmeldung erneut gefragt. Clip-Grenzen werden auf Satzgrenzen gesnappt, es wird nie mitten im Wort geschnitten. Optional lassen sich OpenAI- oder Anthropic-API-Keys nutzen, ohne KI arbeitet eine Heuristik |
 | **Reframing** | MediaPipe-Gesichtserkennung (alternativ YOLO oder OpenCV). Der Kamerapfad wird mit Kalman-Filter, RTS-Smoother und Totzone geglättet, damit nichts ruckelt. Bei mehreren Personen erkennt ClipForge den aktiven Sprecher über Lippenbewegung (FaceLandmarker), Stereo-Audio-Balance und Hysterese. Fallbacks: Split-Screen bei zwei Personen, Gruppen-Crop, wenn beide ins Bild passen, und Blur-Hintergrund, wenn kein Gesicht erkannt wird. Formate 9:16, 1:1 und 16:9 |
 | **Untertitel** | Wort-für-Wort-Highlighting per ASS und libass, in FFmpeg eingebrannt. 6 Presets (Hormozi, OpusClip-Box, Beast, Karaoke, Neon, Minimal); Font, Position, Wörter pro Einblendung und Großschreibung einstellbar; eigene Fonts; optional farbige Emojis |
-| **Editor** | Sortierbare Clip-Liste mit Thumbnail, Score, Titel und Dauer. Videoplayer mit Clip-Loop, Timeline mit zwei Griffen (snappen auf Wörter), editierbare Untertitel mit Suchen und Ersetzen über alle Clips, 6-Sekunden-Vorschau mit Reframing und Untertiteln, manuelle Clips |
+| **Schnitt** | Sprechpausen (Standard: länger als 0,4 s) und Füllwörter („äh“, „ähm“, „uh“, „um“) werden automatisch herausgeschnitten (Jump-Cuts). Bild, Ton und Untertitel springen synchron, an jedem Schnitt gibt es Mini-Audioblenden gegen Knackser. Abwechselnde Zoom-Sprünge (Punch-in, 12 %) kaschieren die Schnitte, wie bei TikTok und Reels üblich |
+| **Overlays** | Der Clip-Titel erscheint in den ersten Sekunden als große Hook-Textbox mit Pop-Animation. Eine dezente Quellenangabe („Quelle: YouTube · Kanalname“) steht über den ganzen Clip oben im Bild und in der `.txt`. Bei Links wird sie aus den yt-dlp-Metadaten ausgefüllt und lässt sich pro Projekt ändern |
+| **Editor** | Sortierbare Clip-Liste mit Thumbnail, Score, Titel und Dauer. Beim Anklicken eines Clips rendert ClipForge automatisch den fertigen Clip (9:16, halbe Auflösung, gecacht) und zeigt ihn im Hochkant-Player. Umschalten auf das Original zum Anpassen von Start und Ende; Timeline mit zwei Griffen (snappen auf Wörter), editierbare Untertitel mit Suchen und Ersetzen über alle Clips, manuelle Clips |
 | **Export** | Einzeln oder als Batch; H.264 + AAC, 1080×1920 (bzw. 1080×1080 oder 1920×1080), 30 oder 60 fps. Hardware-Encoding (NVENC, QSV, AMF) wird automatisch erkannt, sonst libx264 `-preset veryfast`. Pro Clip entsteht eine `.txt` mit Titel, Alternativtiteln, Hashtags, Beschreibung und Transkript |
 
 ## Architektur
@@ -38,7 +40,9 @@ ClipForge/
 │   │                        Retry, Dedupe), sentences.py (Satz-Snapping), heuristic.py, hashtags.py
 │   ├── reframe/             detect.py (MediaPipe/YOLO/OpenCV, Lippen-Analyse), smooth.py (Kalman+RTS),
 │   │                        planner.py (Tracking, Active Speaker, Split/Blur-Segmente)
-│   ├── captions/            presets.py, ass.py (ASS-Generator, Retiming), fonts.py, emojis.py
+│   ├── edit/                cuts.py (Jump-Cuts: Pausen/Füllwörter entfernen, TimeMap Quelle ↔ Ausgabe)
+│   ├── captions/            presets.py, ass.py (ASS-Generator, Hook-Titel, Quellenangabe, Retiming), fonts.py,
+│   │                        emojis.py
 │   ├── render/              encoders.py (NVENC/QSV/AMF/x264), compose.py (Frame-Komposition), exporter.py
 │   ├── project/             store.py (Projekt-JSON + Cache pro Quelldatei)
 │   └── ui/                  PySide6: main_window, clip_list, player, timeline, caption_editor,
@@ -50,9 +54,10 @@ ClipForge/
 ```
 
 **Rendering in einem Durchgang:** FFmpeg dekodiert den Clip-Zeitraum (skaliert, falls die Quelle größer als
-nötig ist). Python berechnet pro Frame den Crop gemäß Reframe-Plan (Track, Split, Blur oder Fit) und legt
-Emojis darüber. Die Frames gehen per Pipe an einen zweiten FFmpeg-Prozess, der die ASS-Untertitel einbrennt, das
-Audio (mit Mikro-Fades gegen Knackser) muxt und codiert. Schlägt ein Hardware-Encoder fehl, folgt automatisch ein
+nötig ist). Python überspringt die herausgeschnittenen Frames, berechnet pro Frame den Crop gemäß Reframe-Plan
+(Track, Split, Blur oder Fit, ggf. mit Punch-in-Zoom) und legt Emojis darüber. Die Frames gehen per Pipe an einen
+zweiten FFmpeg-Prozess, der die ASS-Untertitel samt Hook-Titel und Quellenangabe einbrennt, die behaltenen
+Audio-Abschnitte per `atrim`/`concat` (mit Mikro-Fades gegen Knackser) zusammensetzt und codiert. Schlägt ein Hardware-Encoder fehl, folgt automatisch ein
 zweiter Versuch mit libx264.
 
 **Nichts wird doppelt berechnet:** Der Cache liegt pro Quelldatei unter
@@ -119,8 +124,13 @@ clipforge-cli process "https://www.youtube.com/watch?v=..." --aspect 1:1 --min 2
 clipforge-cli process talk.mkv --llm heuristic --model medium --lang de --fps 60 --out D:\Clips
 ```
 
+```bat
+clipforge-cli process talk.mp4 --credit "YouTube · Kanalname" --max-pause 0.3
+```
+
 `clipforge-cli process --help` zeigt alle Optionen (Modell, Gerät, Sprache, LLM, Cliplängen und -anzahl,
-Format, Reframe-Modus, Detektor, Preset, Encoder, Qualität, `--analyze-only`, `--force`).
+Format, Reframe-Modus, Detektor, Preset, Encoder, Qualität, `--no-cuts`, `--max-pause`, `--no-zoom`, `--no-hook`,
+`--credit`, `--analyze-only`, `--force`).
 
 ## Build-Anleitung (Entwickler)
 
@@ -179,7 +189,7 @@ standardmäßig in die exe gepackt).
 Gespeichert in `%APPDATA%\ClipForge\settings.json` und in der App unter *Bearbeiten → Einstellungen* änderbar:
 Whisper-Modell, Gerät und Sprache; KI-Anbieter, Ollama-URL und -Modell, API-Keys, Cliplängen und -anzahl; Format,
 Reframe-Modus, Detektor, Active Speaker, Split-Screen, Glättung; Untertitel-Preset, Font, eigene Fonts, Position,
-Wörter, Emojis; FPS, Encoder, Qualität, Audio-Bitrate, TXT-Export. Eigene Untertitel-Presets lassen sich als JSON in
+Wörter, Emojis; Jump-Cuts, Pausenlänge, Füllwörter, Zoom-Sprünge, Hook-Titel und -Dauer, Quellenangabe; FPS, Encoder, Qualität, Audio-Bitrate, TXT-Export. Eigene Untertitel-Presets lassen sich als JSON in
 `%APPDATA%\ClipForge\caption_presets.json` ablegen (Felder wie in `clipforge/captions/presets.py`).
 
 Logs liegen in `%APPDATA%\ClipForge\logs\clipforge.log` (rotierend, 5 MB × 4). In der App erreichst du sie über
@@ -202,6 +212,12 @@ Logs liegen in `%APPDATA%\ClipForge\logs\clipforge.log` (rotierend, 5 MB × 4). 
   reduzieren das). Fehler lassen sich im Untertitel-Editor korrigieren.
 - **Emojis** rendert ClipForge farbig über den Windows-Font „Segoe UI Emoji“ (Pillow), nicht über libass. Fehlt
   der Font, werden Emojis übersprungen.
+- **Jump-Cuts** richten sich nach den Wort-Zeitstempeln von Whisper. Whisper schreibt Füllwörter oft gar nicht
+  erst ins Transkript; sie fallen dann als Pause heraus, sofern sie länger als die eingestellte Pausenlänge sind.
+  Musik- oder Geräuschpassagen ohne Sprache werden ebenfalls als Pause gekürzt. Wer das nicht will, schaltet den
+  Schnitt in den Einstellungen ab. Es wird nur innerhalb eines Clips geschnitten; getrennte Stellen werden nicht
+  zu einem Clip montiert.
+- **Quellenangabe:** ClipForge blendet die Quelle ein, ersetzt aber keine Erlaubnis des Rechteinhabers.
 - **Vorschau-Player:** QtMultimedia nutzt intern FFmpeg. Exotische Codecs (z. B. HEVC 10 Bit ohne passende
   Hardware) werden eventuell nicht abgespielt, der Export funktioniert trotzdem.
 - **YouTube:** Downloads hängen von der yt-dlp-Version ab. Plattformänderungen erfordern ein Update bzw. einen

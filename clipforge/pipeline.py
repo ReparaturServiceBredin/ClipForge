@@ -12,7 +12,7 @@ from .core.types import Clip, Transcript
 from .ingest import media, youtube
 from .project.store import Project, find_project_by_fingerprint, stable_hash
 from .reframe.planner import ReframePlan, analyze_clip
-from .render.exporter import render_clip, safe_filename, write_metadata_txt
+from .render.exporter import clip_timemap, render_clip, safe_filename, write_metadata_txt
 from .transcribe import hardware, whisper
 
 log = logging.getLogger(__name__)
@@ -27,10 +27,10 @@ class Pipeline:
                     cancel: CancelToken | None = None, reuse: bool = True) -> Project:
         progress = progress or null_progress
         cancel = cancel or NEVER
-        url = ""
+        url, meta = "", {}
         if youtube.is_url(source):
             url = source
-            path = youtube.download(source, Stage(progress, 0, 0.95, "Download"), cancel)
+            path = youtube.download(source, Stage(progress, 0, 0.95, "Download"), cancel, meta=meta)
         else:
             path = Path(source)
         info = media.probe(path)
@@ -41,12 +41,15 @@ class Pipeline:
             if existing:
                 existing.source_path = str(Path(path).resolve())
                 existing.media = info
+                if meta and not existing.source_credit:
+                    existing.source_credit = youtube.credit_from_meta(meta)
+                    existing.source_url = meta.get("url", url)
                 existing.save()
                 log.info("Vorhandenes Projekt geöffnet: %s (%d Clips)", existing.name, len(existing.clips))
                 progress(1.0, "Projekt geladen")
                 return existing
         proj = Project(name=Path(path).stem, source_path=str(Path(path).resolve()), fingerprint=fp, media=info,
-                       source_url=url)
+                       source_url=meta.get("url", url), source_credit=youtube.credit_from_meta(meta) if meta else "")
         proj.save()
         progress(1.0, "Video importiert")
         return proj
@@ -160,9 +163,12 @@ class Pipeline:
         plan = self.plan(project, clip, Stage(progress, 0, 0.25, "Reframing"), cancel)
         name = self.output_name(project, clip, index)
         out = out_dir / f"{name}.mp4"
-        render_clip(info, transcript, clip, plan, self.settings, out, Stage(progress, 0.25, 1.0, "Rendern"), cancel)
+        render_clip(info, transcript, clip, plan, self.settings, out, Stage(progress, 0.25, 1.0, "Rendern"), cancel,
+                    source_credit=project.source_credit)
         if self.settings.write_txt:
-            write_metadata_txt(clip, transcript, out.with_suffix(".txt"), transcript.language)
+            tm = clip_timemap(clip, transcript, self.settings)
+            write_metadata_txt(clip, transcript, out.with_suffix(".txt"), transcript.language,
+                               project.source_credit, project.source_url, tm.duration)
         clip.exported_path = str(out)
         project.save()
         return out
@@ -179,13 +185,33 @@ class Pipeline:
             outs.append(self.export(project, transcript, clip, out_dir, stage, cancel, order.get(clip.id, k + 1)))
         return outs
 
-    def preview(self, project: Project, transcript: Transcript, clip: Clip, seconds: float = 6.0,
+    def preview_key(self, project: Project, clip: Clip) -> str:
+        """Ändert sich, sobald sich etwas an Clip oder Look ändert -> Vorschau neu rendern."""
+        s = self.settings
+        look = [s.aspect, s.caption_preset, s.caption_font, s.caption_max_words, s.caption_position,
+                s.caption_emojis, s.caption_uppercase, s.captions_enabled, s.jump_cuts, s.max_pause,
+                s.remove_fillers, s.punch_in, s.hook_overlay, s.hook_seconds, s.credit_enabled, s.credit_default]
+        return stable_hash([clip.to_dict() | {"score": 0, "exported_path": ""}, project.source_credit, look,
+                            self.plan_key(clip)])
+
+    def preview_path(self, project: Project, clip: Clip) -> Path:
+        return project.cache.dir / "preview" / f"{clip.id}_{self.preview_key(project, clip)}.mp4"
+
+    def preview(self, project: Project, transcript: Transcript, clip: Clip, seconds: float = 0.0,
                 progress: ProgressFn | None = None, cancel: CancelToken | None = None) -> Path:
+        """Vorschau des fertigen Clips (9:16, halbe Auflösung, schneller Encoder). Wird gecacht."""
+        out = self.preview_path(project, clip)
+        if out.is_file() and not seconds:
+            return out
         info = project.media or media.probe(project.source_path)
-        plan = self.plan(project, clip, Stage(progress, 0, 0.4, "Reframing"), cancel)
-        out = project.cache.dir / "preview" / f"{clip.id}.mp4"
-        return render_clip(info, transcript, clip, plan, self.settings, out, Stage(progress, 0.4, 1.0, "Vorschau"),
-                           cancel, preview_seconds=seconds)
+        plan = self.plan(project, clip, Stage(progress, 0, 0.35, "Reframing"), cancel)
+        for old in out.parent.glob(f"{clip.id}_*.mp4"):  # veraltete Vorschauen dieses Clips entfernen
+            try:
+                old.unlink()
+            except OSError:
+                pass
+        return render_clip(info, transcript, clip, plan, self.settings, out, Stage(progress, 0.35, 1.0, "Vorschau"),
+                           cancel, preview_seconds=seconds, source_credit=project.source_credit, preview=True)
 
     def thumbnail(self, project: Project, clip: Clip) -> Path | None:
         p = project.cache.thumb_path(clip.id)

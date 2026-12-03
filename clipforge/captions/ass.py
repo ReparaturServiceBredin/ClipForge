@@ -115,8 +115,61 @@ def _alignment(style: CaptionStyle) -> int:
     return {"bottom": 2, "center": 5, "top": 8}.get(style.position, 2)
 
 
+def wrap_text(text: str, max_chars: int, max_lines: int = 3) -> list[str]:
+    """Einfacher Zeilenumbruch nach Zeichen (libass bricht mit WrapStyle 2 nicht selbst um)."""
+    lines: list[str] = []
+    cur = ""
+    for word in text.split():
+        if cur and len(cur) + 1 + len(word) > max_chars:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = f"{cur} {word}".strip()
+    if cur:
+        lines.append(cur)
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        lines[-1] = lines[-1].rstrip(".,;:!? ") + "…"
+    return lines
+
+
+def overlay_ass(style: CaptionStyle, size: tuple[int, int], duration: float, hook_text: str = "",
+                hook_seconds: float = 3.0, credit_text: str = "") -> tuple[list[str], list[str]]:
+    """Styles + Events für Hook-Titel (Textbox am Anfang) und Quellenangabe (dezent, ganzer Clip)."""
+    w_px, h_px = size
+    base = math.sqrt(w_px * h_px)
+    styles: list[str] = []
+    events: list[str] = []
+    if hook_text.strip():
+        fs = max(14, int(round(base * 0.048)))
+        pad = max(4.0, round(fs * 0.30, 1))
+        # Bei Untertiteln oben rutscht der Hook nach unten, damit sich nichts überlagert
+        top = style.position != "top"
+        align = 8 if top else 2
+        margin = int(h_px * (0.13 if top else 0.20))
+        styles.append(
+            f"Style: Hook,{style.font},{fs},{ass_color('#111111')},{ass_color('#111111')},{ass_color('#FFFFFF')},"
+            f"{ass_color('#FFFFFF')},-1,0,0,0,100,100,0,0,3,{pad},0,{align},{int(w_px * 0.08)},"
+            f"{int(w_px * 0.08)},{margin},1")
+        max_chars = max(10, int(w_px * 0.80 / (fs * 0.58)))
+        text = "\\N".join(escape(line) for line in wrap_text(hook_text.strip(), max_chars))
+        end = min(duration, hook_seconds)
+        events.append(f"Dialogue: 2,{ass_time(0)},{ass_time(end)},Hook,,0,0,0,,"
+                      f"{{\\fad(120,220)\\fscx70\\fscy70\\t(0,160,\\fscx104\\fscy104)"
+                      f"\\t(160,260,\\fscx100\\fscy100)}}{text}")
+    if credit_text.strip():
+        fs = max(12, int(round(base * 0.021)))
+        styles.append(
+            f"Style: Credit,{style.font},{fs},{ass_color('#FFFFFF', 0x30)},{ass_color('#FFFFFF', 0x30)},"
+            f"{ass_color('#000000', 0x40)},{ass_color('#000000', 0x80)},0,0,0,0,100,100,0,0,1,"
+            f"{max(1.0, round(fs * 0.08, 1))},0,8,{int(w_px * 0.05)},{int(w_px * 0.05)},{int(h_px * 0.075)},1")
+        events.append(f"Dialogue: 2,{ass_time(0)},{ass_time(duration)},Credit,,0,0,0,,{escape(credit_text.strip())}")
+    return styles, events
+
+
 def build_ass(words: list[Word], clip_start: float, clip_end: float, style: CaptionStyle,
-              size: tuple[int, int], position_override: str = "") -> tuple[str, list[EmojiEvent]]:
+              size: tuple[int, int], position_override: str = "", hook_text: str = "",
+              hook_seconds: float = 3.0, credit_text: str = "") -> tuple[str, list[EmojiEvent]]:
     """Gibt (ASS-Text, Emoji-Events) zurück. Emojis werden farbig vom Renderer eingeblendet."""
     w_px, h_px = size
     if position_override:
@@ -161,6 +214,8 @@ def build_ass(words: list[Word], clip_start: float, clip_end: float, style: Capt
             f"Style: Box,{style.font},{fs},{ass_color(style.box_text_color)},{secondary},"
             f"{ass_color(style.box_color)},{ass_color(style.box_color)},{bold},0,0,0,100,100,{spacing},0,3,"
             f"{pad},0,{align},{margin_lr},{margin_lr},{margin_v},1")
+    ov_styles, ov_events = overlay_ass(style, size, clip_end - clip_start, hook_text, hook_seconds, credit_text)
+    header += ov_styles
     header += ["", "[Events]",
                "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
 
@@ -250,7 +305,7 @@ def build_ass(words: list[Word], clip_start: float, clip_end: float, style: Capt
             else:
                 y = text_top + n_lines * line_h + esize * 0.6  # unter dem Text (nicht ins Gesicht)
             emoji_events.append(EmojiEvent(p.start, p.end, p.emoji, y, esize))
-    return "\n".join(header + events) + "\n", emoji_events
+    return "\n".join(header + ov_events + events) + "\n", emoji_events
 
 
 def write_ass(path: Path, *args, **kwargs) -> list[EmojiEvent]:

@@ -32,7 +32,7 @@ A good clip:
 - never starts with filler or a connector word ("and", "but", "so", "und", "aber", "also")
 
 Respond with STRICT JSON only, no markdown, no comments, exactly this schema:
-{"clips": [{"start": <number, seconds>, "end": <number, seconds>, "title": "<catchy title, max 60 chars>",
+{"clips": [{"start": <number, seconds>, "end": <number, seconds>, "title": "<catchy on-screen hook title, max 50 chars>",
 "hook": "<first sentence of the clip>", "reason": "<one short sentence why this goes viral>",
 "viral_score": <integer 0-100>, "hashtags": ["#tag1", "#tag2", "#tag3"]}]}
 

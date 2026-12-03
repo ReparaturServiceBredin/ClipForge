@@ -23,6 +23,32 @@ except Exception as _exc:  # pragma: no cover
     HAVE_MM = False
 
 
+class AspectBox(QWidget):
+    """Hält ein Kind-Widget im gewünschten Seitenverhältnis zentriert (z. B. 9:16 wie ein Handy)."""
+
+    def __init__(self, child: QWidget, ratio: float = 16 / 9, parent=None):
+        super().__init__(parent)
+        self.child = child
+        self.ratio = ratio
+        child.setParent(self)
+        self.setMinimumHeight(240)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def set_ratio(self, ratio: float) -> None:
+        self.ratio = max(0.2, ratio)
+        self._layout()
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._layout()
+
+    def _layout(self) -> None:
+        W, H = self.width(), self.height()
+        w = min(W, int(H * self.ratio))
+        h = min(H, int(w / self.ratio))
+        self.child.setGeometry((W - w) // 2, (H - h) // 2, w, h)
+
+
 class Player(QWidget):
     positionChanged = Signal(float)  # Sekunden (bezogen auf die Quelle)
 
@@ -77,7 +103,8 @@ class Player(QWidget):
         bar.addWidget(self.lbl_time)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(self.stack, 1)
+        self.box = AspectBox(self.stack)
+        lay.addWidget(self.box, 1)
         lay.addWidget(self.lbl_mode)
         lay.addLayout(bar)
         self._duration = 0.0
@@ -88,10 +115,13 @@ class Player(QWidget):
         for w in (self.btn_play, self.btn_clip, self.slider):
             w.setEnabled(on)
 
-    def load(self, path: str, preview: bool = False) -> None:
+    def load(self, path: str, preview: bool = False, ratio: float | None = None) -> None:
         self.source_path = path
         self.is_preview = preview
-        self.lbl_mode.setText("Gerenderte Vorschau (mit Reframing & Untertiteln)" if preview else "Original")
+        if ratio:
+            self.box.set_ratio(ratio)
+        self.lbl_mode.setText("📱 Fertiger Clip – so sieht er auf TikTok/Reels aus" if preview
+                              else "Original (zum Anpassen von Start/Ende)")
         if self.player is None:
             self.stack.setCurrentWidget(self.still)
             self._set_controls(False)
@@ -99,6 +129,9 @@ class Player(QWidget):
         self.stack.setCurrentWidget(self.video)
         self.player.setSource(QUrl.fromLocalFile(path))
         self._set_controls(True)
+
+    def set_message(self, text: str) -> None:
+        self.lbl_mode.setText(text)
 
     def show_still(self, pix: QPixmap | None, text: str = "") -> None:
         if pix is not None:

@@ -67,5 +67,7 @@ def encoder_args(kind: str, quality: int, fps: int) -> list[str]:
     if kind == "amf":
         return ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", str(quality),
                 "-qp_p", str(quality + 2), "-profile:v", "high", "-g", gop]
+    if kind == "x264_preview":  # schnelle In-App-Vorschau
+        return ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "27", "-tune", "zerolatency", "-g", gop]
     return ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(quality), "-profile:v", "high",
             "-g", gop]

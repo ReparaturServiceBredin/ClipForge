@@ -90,6 +90,7 @@ class Project:
     fingerprint: str
     media: MediaInfo | None = None
     source_url: str = ""
+    source_credit: str = ""  # z. B. "YouTube · Kanalname"
     language: str = ""
     transcript_model: str = ""
     clips: list[Clip] = field(default_factory=list)
@@ -113,7 +114,7 @@ class Project:
     def to_dict(self) -> dict:
         return {
             "version": PROJECT_VERSION, "id": self.id, "name": self.name, "source_path": self.source_path,
-            "source_url": self.source_url, "fingerprint": self.fingerprint,
+            "source_url": self.source_url, "source_credit": self.source_credit, "fingerprint": self.fingerprint,
             "media": self.media.to_dict() if self.media else None, "language": self.language,
             "transcript_model": self.transcript_model, "clips": [c.to_dict() for c in self.clips],
             "created": self.created, "updated": self.updated, "state": self.state,
@@ -124,7 +125,7 @@ class Project:
         return cls(
             id=d["id"], name=d.get("name", ""), source_path=d["source_path"], fingerprint=d["fingerprint"],
             media=MediaInfo.from_dict(d["media"]) if d.get("media") else None,
-            source_url=d.get("source_url", ""), language=d.get("language", ""),
+            source_url=d.get("source_url", ""), source_credit=d.get("source_credit", ""), language=d.get("language", ""),
             transcript_model=d.get("transcript_model", ""),
             clips=[Clip.from_dict(c) for c in d.get("clips", [])], created=d.get("created", time.time()),
             updated=d.get("updated", time.time()), state=d.get("state", "new"),

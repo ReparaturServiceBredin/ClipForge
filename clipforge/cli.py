@@ -59,6 +59,14 @@ def _apply_overrides(s, a) -> None:
         s.captions_enabled = False
     if getattr(a, "emojis", False):
         s.caption_emojis = True
+    if getattr(a, "no_cuts", False):
+        s.jump_cuts = False
+    if getattr(a, "no_zoom", False):
+        s.punch_in = False
+    if getattr(a, "no_hook", False):
+        s.hook_overlay = False
+    if getattr(a, "max_pause", None) is not None:
+        s.max_pause = a.max_pause
     s.validate()
 
 
@@ -75,6 +83,9 @@ def cmd_process(a) -> int:
         print(f"ClipForge {__version__} - {a.input}", file=sys.stderr)
         project = pipe.open_source(a.input, prog, cancel, reuse=not a.force)
         prog.done()
+        if a.credit is not None:
+            project.source_credit = a.credit
+            project.save()
         transcript = pipe.transcribe(project, prog, cancel, force=a.force)
         prog.done()
         print(f"Transkript: {len(transcript.words)} Wörter, Sprache {transcript.language}", file=sys.stderr)
@@ -199,6 +210,11 @@ def build_parser() -> argparse.ArgumentParser:
     pr.add_argument("--preset", help="Untertitel-Preset (Hormozi, OpusClip, Beast, Karaoke, Neon, Minimal)")
     pr.add_argument("--emojis", action="store_true")
     pr.add_argument("--no-captions", action="store_true")
+    pr.add_argument("--no-cuts", action="store_true", help="Sprechpausen/Füllwörter nicht herausschneiden")
+    pr.add_argument("--max-pause", type=float, help="Pausen länger als N Sekunden schneiden (Standard 0.4)")
+    pr.add_argument("--no-zoom", action="store_true", help="keine Zoom-Sprünge an Schnitten")
+    pr.add_argument("--no-hook", action="store_true", help="keinen Hook-Titel am Anfang einblenden")
+    pr.add_argument("--credit", help='Quellenangabe im Video, z. B. "YouTube · Kanalname" ("" = keine)')
     pr.add_argument("--fps", type=int, choices=[24, 25, 30, 50, 60])
     pr.add_argument("--encoder", choices=ENCODERS)
     pr.add_argument("--quality", type=int, help="14 (beste) - 35; Standard 20")

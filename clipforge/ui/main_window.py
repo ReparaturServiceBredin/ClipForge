@@ -114,6 +114,10 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
         self._save_timer = QTimer(self, singleShot=True, interval=700)
         self._save_timer.timeout.connect(self._save_project)
+        self.view = "preview"  # preview = fertiger Clip im Zielformat, original = Quellvideo
+        self.preview_job: Job | None = None
+        self._preview_timer = QTimer(self, singleShot=True)
+        self._preview_timer.timeout.connect(self.render_preview)
         self._build_ui()
         self._build_menu()
         if settings.window_geometry:
@@ -180,6 +184,14 @@ class MainWindow(QMainWindow):
         self.lbl_info = QLabel("")
         self.lbl_info.setObjectName("Subtle")
         ll.addWidget(self.lbl_info)
+        credit_row = QHBoxLayout()
+        credit_row.addWidget(QLabel("Quelle"))
+        self.ed_credit = QLineEdit(placeholderText="z. B. YouTube · Kanalname – wird klein im Video eingeblendet")
+        self.ed_credit.setToolTip("Quellenangabe für alle Clips dieses Projekts. Bei YouTube-Links automatisch "
+                                  "ausgefüllt. Leer lassen = keine Einblendung.")
+        self.ed_credit.textEdited.connect(self._credit_changed)
+        credit_row.addWidget(self.ed_credit, 1)
+        ll.addLayout(credit_row)
         self.table = ClipTable()
         self.table.clipSelected.connect(self.select_clip)
         self.table.model_.checkedChanged.connect(self._update_buttons)
@@ -221,14 +233,21 @@ class MainWindow(QMainWindow):
         self.timeline.seekRequested.connect(self._seek_original)
         pl.addWidget(self.timeline)
         prow = QHBoxLayout()
-        self.btn_preview = QPushButton("▶ Vorschau rendern (6 s)")
-        self.btn_preview.setToolTip("Rendert die ersten Sekunden mit Reframing und Untertiteln")
-        self.btn_preview.clicked.connect(self.render_preview)
-        self.btn_original = QPushButton("Original zeigen")
-        self.btn_original.clicked.connect(self._show_original)
+        self.btn_preview = QPushButton("📱 Fertiger Clip (9:16)")
+        self.btn_preview.setCheckable(True)
+        self.btn_preview.setChecked(True)
+        self.btn_preview.setToolTip("Zeigt den fertig geschnittenen Clip im Zielformat – "
+                                    "mit Reframing, Schnitt, Untertiteln, Hook-Titel und Quellenangabe")
+        self.btn_preview.clicked.connect(lambda: self._set_view("preview"))
+        self.btn_original = QPushButton("Original")
+        self.btn_original.setCheckable(True)
+        self.btn_original.setToolTip("Originalvideo – zum genauen Setzen von Start und Ende")
+        self.btn_original.clicked.connect(lambda: self._set_view("original"))
+        self.lbl_cut = QLabel("")
+        self.lbl_cut.setObjectName("Subtle")
         prow.addWidget(self.btn_preview)
         prow.addWidget(self.btn_original)
-        prow.addStretch(1)
+        prow.addWidget(self.lbl_cut, 1)
         pl.addLayout(prow)
         right.addWidget(pcard)
 
@@ -240,7 +259,9 @@ class MainWindow(QMainWindow):
         self.caption_editor.replaceAllRequested.connect(self._replace_all)
         self.tabs.addTab(self.caption_editor, "Untertitel bearbeiten")
         right.addWidget(self.tabs)
-        right.setSizes([560, 340])
+        right.setSizes([700, 220])
+        right.setStretchFactor(0, 3)
+        right.setStretchFactor(1, 1)
         split.addWidget(right)
         split.setSizes([640, 840])
         root.addWidget(split, 1)
@@ -369,6 +390,7 @@ class MainWindow(QMainWindow):
         if self.job is not None:
             QMessageBox.information(self, APP_NAME, "Es läuft bereits ein Vorgang. Bitte warten oder abbrechen.")
             return False
+        self._cancel_preview()
         job = Job(title, fn)
         job.progress.connect(self._on_progress)
         job.finished.connect(on_done)
@@ -425,7 +447,6 @@ class MainWindow(QMainWindow):
         self.btn_export_sel.setEnabled(not busy and has_sel and self.transcript is not None)
         self.btn_export_sel.setText(f"Ausgewählte exportieren ({len(self.table.model_.checked_clips())})")
         self.btn_export_one.setEnabled(not busy and self.clip is not None)
-        self.btn_preview.setEnabled(not busy and self.clip is not None)
         self.btn_reanalyze.setEnabled(not busy and self.project is not None)
         self.btn_add.setEnabled(self.transcript is not None)
         self.btn_del.setEnabled(self.clip is not None and not busy)
@@ -503,10 +524,11 @@ class MainWindow(QMainWindow):
             words = transcript.words
             self.timeline.set_media(info.duration, [(w.start, w.end) for w in words],
                                     [s.start for s in split_sentences(words)])
+        self.ed_credit.setText(project.source_credit)
         self.table.model_.set_clips(project.clips)
         self.table.sortByColumn(2, Qt.DescendingOrder)
-        if Path(project.source_path).is_file():
-            self.player.load(project.source_path)
+        if Path(project.source_path).is_file() and self.view == "original":
+            self._load_original()
         self._load_thumbs()
         if project.clips:
             best = max(project.clips, key=lambda c: c.score)
@@ -522,6 +544,9 @@ class MainWindow(QMainWindow):
         self.details_widget.setEnabled(False)
         self.lbl_project.setText("Neues Projekt")
         self.lbl_info.setText("")
+        self.ed_credit.clear()
+        self._cancel_preview()
+        self.player.release()
 
     def _load_thumbs(self) -> None:
         proj = self.project
@@ -583,10 +608,11 @@ class MainWindow(QMainWindow):
             self.txt_hook.setPlainText(clip.hook or (self.transcript.text_between(clip.start, clip.start + 8)
                                                      if self.transcript else ""))
             self.timeline.set_range(clip.start, clip.end)
-            if self.player.is_preview:
-                self._show_original()
             self.player.set_loop(clip.start, clip.end)
-            self.player.seek(clip.start)
+            if self.view == "original":
+                self.player.seek(clip.start)
+            else:
+                self._schedule_preview(0)
         else:
             self.timeline.clear()
         self.caption_editor.set_clip(clip, self.transcript)
@@ -616,7 +642,8 @@ class MainWindow(QMainWindow):
 
     def _on_range_edited(self, a: float, b: float) -> None:
         self._apply_range(a, b)
-        self.player.seek(a)
+        if self.view == "original":
+            self.player.seek(a)
 
     def _spins_changed(self) -> None:
         if not self._loading_clip:
@@ -671,6 +698,12 @@ class MainWindow(QMainWindow):
 
     def _mark_dirty(self) -> None:
         self._save_timer.start()
+        self._schedule_preview()
+
+    def _credit_changed(self, text: str) -> None:
+        if self.project:
+            self.project.source_credit = text.strip()
+            self._mark_dirty()
 
     def _save_project(self) -> None:
         if self.project:
@@ -684,32 +717,99 @@ class MainWindow(QMainWindow):
         self.timeline.set_playhead(t)
 
     def _seek_original(self, t: float) -> None:
-        if self.player.is_preview:
-            self._show_original()
+        if self.view != "original":
+            self._set_view("original")
         self.player.seek(t)
 
-    def _show_original(self) -> None:
-        if self.project and Path(self.project.source_path).is_file():
-            self.player.load(self.project.source_path)
+    def _set_view(self, view: str) -> None:
+        self.view = view
+        self.btn_preview.setChecked(view == "preview")
+        self.btn_original.setChecked(view == "original")
+        if view == "original":
+            self._cancel_preview()
+            self._load_original()
             if self.clip:
                 self.player.seek(self.clip.start)
+        else:
+            self._schedule_preview(0)
+
+    def _load_original(self) -> None:
+        if self.project and Path(self.project.source_path).is_file():
+            info = self.project.media
+            ratio = info.display_size[0] / info.display_size[1] if info and info.display_size[1] else 16 / 9
+            self.player.load(self.project.source_path, ratio=ratio)
+
+    # ---- automatische Vorschau des fertigen Clips
+    def _schedule_preview(self, delay_ms: int = 1200) -> None:
+        if self.view != "preview" or not self.clip:
+            return
+        self._preview_timer.start(delay_ms)
+
+    def _cancel_preview(self) -> None:
+        self._preview_timer.stop()
+        if self.preview_job is not None:
+            self.preview_job.cancel()
 
     def render_preview(self) -> None:
-        if not self.clip or not self.project or not self.transcript:
+        """Rendert den aktuellen Clip fertig geschnitten im Zielformat (halbe Auflösung, gecacht)."""
+        if self.view != "preview" or not self.clip or not self.project or not self.transcript:
+            return
+        if self.job is not None:  # Export/Analyse läuft -> später erneut versuchen
+            self._schedule_preview(3000)
+            return
+        if self.preview_job is not None:
+            self.preview_job.cancel()
+            self._schedule_preview(300)
+            return
+        proj, tr, clip, pipe = self.project, self.transcript, self.clip, self.pipeline
+        w, h = self.settings.output_size
+        cached = pipe.preview_path(proj, clip)
+        if cached.is_file():
+            if self.player.source_path != str(cached):
+                self.player.load(str(cached), preview=True, ratio=w / h)
+                self.player.play_clip()
+            self._show_cut_info(clip)
             return
         self._save_project()
         self.player.release()
-        proj, tr, clip, pipe = self.project, self.transcript, self.clip, self.pipeline
+        self.player.set_message("⏳ Fertiger Clip wird gerendert …")
+        job = Job("Vorschau", lambda progress, cancel: pipe.preview(proj, tr, clip, 0.0, progress, cancel))
 
-        def work(progress, cancel):
-            return pipe.preview(proj, tr, clip, 6.0, progress, cancel)
+        def prog(f, _msg):
+            if f >= 0:
+                self.player.set_message(f"⏳ Fertiger Clip wird gerendert … {int(f * 100)} %")
 
         def done(path):
-            self.player.load(str(path), preview=True)
-            self.player.play_clip()
-            self._status("Vorschau bereit.")
+            if self.clip is clip and self.view == "preview":
+                self.player.load(str(path), preview=True, ratio=w / h)
+                self.player.play_clip()
+                self._show_cut_info(clip)
 
-        self._start_job("Vorschau", work, done)
+        def failed(msg, details):
+            log.warning("Vorschau fehlgeschlagen: %s %s", msg, details)
+            self.player.set_message(f"Vorschau fehlgeschlagen: {msg}")
+
+        def finished_any():
+            if self.preview_job is job:
+                self.preview_job = None
+
+        job.progress.connect(prog)
+        job.finished.connect(done)
+        job.failed.connect(failed)
+        job.done.connect(finished_any)
+        self.preview_job = job
+        job.start()
+
+    def _show_cut_info(self, clip: Clip) -> None:
+        if not self.transcript:
+            return
+        from ..render.exporter import clip_timemap
+
+        tm = clip_timemap(clip, self.transcript, self.settings)
+        if tm.cut_count:
+            self.lbl_cut.setText(f"✂ {tm.cut_count} Schnitte · {clip.duration:.0f} s → {tm.duration:.0f} s")
+        else:
+            self.lbl_cut.setText(f"{tm.duration:.0f} s")
 
     # ================================================================== Export
     def export_clips(self, clips: list[Clip]) -> None:
@@ -743,6 +843,7 @@ class MainWindow(QMainWindow):
         self.settings.caption_preset = self.cb_preset.currentData()
         self.settings.caption_emojis = self.ck_emoji.isChecked()
         self._persist_settings()
+        self._schedule_preview(300)
 
     def open_settings(self) -> None:
         dlg = SettingsDialog(self.settings, self)
@@ -759,6 +860,7 @@ class MainWindow(QMainWindow):
             self.ck_emoji.setChecked(self.settings.caption_emojis)
             self.ck_emoji.blockSignals(False)
             self._status("Einstellungen gespeichert.")
+            self._schedule_preview(300)
 
     def open_setup(self) -> None:
         SetupWizard(self.settings, self).exec()
@@ -801,6 +903,9 @@ class MainWindow(QMainWindow):
                 return
             self.job.cancel()
             self.job.wait(8000)
+        self._cancel_preview()
+        if self.preview_job is not None:
+            self.preview_job.wait(3000)
         self._save_project()
         self.settings.window_geometry = bytes(self.saveGeometry().toBase64()).decode()
         self._persist_settings()

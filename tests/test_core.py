@@ -269,3 +269,61 @@ def test_edited_words_survive_range_extension():
     assert "KORRIGIERT" in texts
     assert texts[0] == words[2].text and texts[-1] == words[20].text
     assert all(a.start <= b.start for a, b in zip(got, got[1:]))
+
+
+# ---------------------------------------------------------------- Schnitt (Jump-Cuts)
+def test_plan_cuts_removes_pauses_and_fillers():
+    from clipforge.core.types import Word
+    from clipforge.edit.cuts import plan_cuts
+
+    words = [Word("Das", 0.0, 0.3), Word("ist", 0.35, 0.6), Word("ähm", 0.8, 1.2), Word("wichtig.", 1.3, 1.8),
+             Word("Danach", 3.5, 3.9), Word("kommt", 4.0, 4.3), Word("mehr.", 4.35, 4.8)]
+    tm = plan_cuts(words, 0.0, 5.0, max_pause=0.4, remove_fillers=True)
+    assert tm.cut_count >= 2
+    assert tm.duration < 4.0
+    mapped = tm.map_words(words)
+    assert "ähm" not in [w.text for w in mapped]
+    assert [w.text for w in mapped] == ["Das", "ist", "wichtig.", "Danach", "kommt", "mehr."]
+    # Reihenfolge/Monotonie und Rückrechnung
+    assert all(a.start <= b.start for a, b in zip(mapped, mapped[1:]))
+    for w in words:
+        if w.text != "ähm":
+            t_out = tm.to_out((w.start + w.end) / 2)
+            assert t_out is not None and abs(tm.to_src(t_out) - (w.start + w.end) / 2) < 1e-6
+
+
+def test_plan_cuts_identity_without_pauses():
+    from clipforge.core.types import Word
+    from clipforge.edit.cuts import plan_cuts
+
+    words = [Word(f"w{i}", i * 0.3, i * 0.3 + 0.25) for i in range(20)]
+    tm = plan_cuts(words, 0.0, 6.0, max_pause=0.4)
+    assert tm.cut_count == 0
+    assert abs(tm.duration - 6.0) < 1e-6
+
+
+def test_zoom_schedule_and_audio_graph():
+    from clipforge.edit.cuts import TimeMap
+    from clipforge.render.exporter import _audio_graph, zoom_schedule
+
+    tm = TimeMap([(10.0, 12.0), (12.5, 13.0), (14.0, 17.0), (18.0, 20.0)])
+    z = zoom_schedule(tm, True)
+    assert z[0] == 1.0 and len(set(z)) == 2
+    assert zoom_schedule(tm, False) == [1.0] * 4
+    g = _audio_graph(tm, 10.0, tm.duration)
+    assert "concat=n=4" in g and "asplit=4" in g and "[aout]" in g
+    g1 = _audio_graph(TimeMap([(10.0, 20.0)]), 10.0, 10.0)
+    assert "asplit" not in g1 and "atrim=start=0.000:end=10.000" in g1
+
+
+def test_ass_hook_and_credit_overlay():
+    from clipforge.captions.ass import build_ass
+    from clipforge.captions.presets import resolve
+    from clipforge.core.types import Word
+
+    style = resolve("Hormozi")
+    text, _ = build_ass([Word("Hallo", 0.0, 0.5)], 0.0, 10.0, style, (1080, 1920),
+                        hook_text="Das hat mir niemand gesagt", hook_seconds=3.0, credit_text="Quelle: YouTube · X")
+    assert "Style: Hook," in text and "Style: Credit," in text
+    assert ",Hook,,0,0,0,," in text and "0:00:03.00" in text
+    assert "Quelle: YouTube · X" in text

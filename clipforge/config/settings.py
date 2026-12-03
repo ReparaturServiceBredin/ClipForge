@@ -59,6 +59,15 @@ class Settings:
     caption_emojis: bool = False
     caption_uppercase: str = ""  # "" = Preset, "yes", "no"
     custom_fonts_dir: str = ""
+    # Schnitt & Overlays
+    jump_cuts: bool = True  # Sprechpausen herausschneiden
+    max_pause: float = 0.4  # längere Pausen (s) werden geschnitten
+    remove_fillers: bool = True  # "äh", "ähm", "uh", "um" entfernen
+    punch_in: bool = True  # abwechselnder Zoom an den Schnitten
+    hook_overlay: bool = True  # Clip-Titel als Textbox in den ersten Sekunden
+    hook_seconds: float = 3.0
+    credit_enabled: bool = True  # Quellenangabe im Video
+    credit_default: str = ""  # Quellenangabe, wenn das Projekt keine eigene hat
     # Export
     fps: int = 30
     encoder: str = "auto"
@@ -102,6 +111,8 @@ class Settings:
         self.quality = min(35, max(14, int(self.quality)))
         self.analysis_fps = min(15.0, max(2.0, float(self.analysis_fps)))
         self.smoothing = min(1.0, max(0.0, float(self.smoothing)))
+        self.max_pause = min(2.0, max(0.15, float(self.max_pause)))
+        self.hook_seconds = min(10.0, max(1.0, float(self.hook_seconds)))
 
     # ---- Persistenz ---------------------------------------------------------
     def to_dict(self) -> dict:

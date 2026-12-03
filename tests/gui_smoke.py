@@ -31,6 +31,19 @@ def wait_job(win, timeout=900):
         loop.exec()
 
 
+def wait_preview(win, timeout=600):
+    t0 = time.time()
+    loop = QEventLoop()
+    # Vorschau startet per Timer verzögert -> warten, bis Timer und Job fertig sind
+    while (win.preview_job is not None or win._preview_timer.isActive()) and time.time() - t0 < timeout:
+        QTimer.singleShot(100, loop.quit)
+        loop.exec()
+    assert win.preview_job is None, "Vorschau hängt"
+    for _ in range(5):
+        QTimer.singleShot(50, loop.quit)
+        loop.exec()
+
+
 def main() -> int:
     video, shots = sys.argv[1], Path(sys.argv[2])
     shots.mkdir(parents=True, exist_ok=True)
@@ -59,6 +72,12 @@ def main() -> int:
     win.log_dock.setVisible(True)
     clip = win.clip
     assert clip is not None
+    win.ed_credit.setText("YouTube · Testkanal")
+    win._credit_changed("YouTube · Testkanal")
+    wait_preview(win)
+    assert win.player.is_preview, "fertiger Clip wird nicht angezeigt"
+    assert win.pipeline.preview_path(win.project, clip).is_file(), "9:16-Vorschau fehlt"
+    print("Automatische 9:16-Vorschau:", win.lbl_cut.text())
     QApplication.processEvents()
     time.sleep(1.5)
     QApplication.processEvents()
@@ -75,13 +94,15 @@ def main() -> int:
     # Zeitraum per Timeline-Signal ändern
     win._on_range_edited(clip.start + 0.5, clip.end - 0.5)
     assert abs(win.sp_start.value() - clip.start) < 1e-6
-    # Vorschau rendern
-    win.render_preview()
-    wait_job(win)
+    win._set_view("original")
+    assert not win.player.is_preview
+    win.grab().save(str(shots / "original.png"))
+    win._set_view("preview")
+    wait_preview(win)
     assert not errors, errors
-    prev = win.project.cache.dir / "preview" / f"{clip.id}.mp4"
-    assert prev.is_file(), "Vorschau fehlt"
-    print("Vorschau:", prev)
+    prev = win.pipeline.preview_path(win.project, clip)
+    assert prev.is_file(), "Vorschau nach Bearbeitung fehlt"
+    print("Vorschau nach Bearbeitung:", prev)
     # Export (ein Clip)
     QMessageBox.exec = lambda self: 0
     win.export_clips([clip])

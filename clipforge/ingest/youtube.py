@@ -18,7 +18,8 @@ def is_url(text: str) -> bool:
 
 
 def download(url: str, progress: ProgressFn | None = None, cancel: CancelToken | None = None,
-             out_dir: Path | None = None, max_height: int = 1080) -> Path:
+             out_dir: Path | None = None, max_height: int = 1080, meta: dict | None = None) -> Path:
+    """Lädt ein Video. Ist `meta` ein dict, werden Kanal/Titel/URL für die Quellenangabe eingetragen."""
     try:
         import yt_dlp
     except ImportError as exc:  # pragma: no cover
@@ -70,6 +71,10 @@ def download(url: str, progress: ProgressFn | None = None, cancel: CancelToken |
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=True)
             final = result.get("file") or ydl.prepare_filename(info)
+            if meta is not None and isinstance(info, dict):
+                meta.update(channel=info.get("channel") or info.get("uploader") or "",
+                            title=info.get("title") or "", url=info.get("webpage_url") or url,
+                            site=info.get("extractor_key") or "")
     except Cancelled:
         raise
     except Exception as exc:
@@ -85,3 +90,11 @@ def download(url: str, progress: ProgressFn | None = None, cancel: CancelToken |
         path = candidates[0]
     log.info("Download fertig: %s", path)
     return path
+
+
+def credit_from_meta(meta: dict) -> str:
+    """Quellenangabe aus yt-dlp-Metadaten, z. B. "YouTube · Kanalname"."""
+    site = {"Youtube": "YouTube", "YoutubeTab": "YouTube", "TikTok": "TikTok", "Instagram": "Instagram",
+            "Twitch": "Twitch", "TwitchVod": "Twitch", "Vimeo": "Vimeo"}.get(meta.get("site", ""), meta.get("site", ""))
+    channel = (meta.get("channel") or "").strip()
+    return " · ".join(x for x in (site, channel) if x)

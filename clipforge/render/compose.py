@@ -14,14 +14,15 @@ from ..reframe.planner import PlanSegment, ReframePlan
 log = logging.getLogger(__name__)
 
 
-def decode_scale(plan: ReframePlan) -> float:
+def decode_scale(plan: ReframePlan, out_scale: float = 1.0, zoom: float = 1.0) -> float:
     """Wie stark die Quelle beim Dekodieren verkleinert werden kann, ohne Qualität zu verlieren."""
-    needs = [plan.out_w / plan.src_w, plan.out_h / plan.src_h]
+    k = out_scale * zoom
+    needs = [plan.out_w * k / plan.src_w, plan.out_h * k / plan.src_h]
     for seg in plan.segments:
         if seg.mode in ("track", "center"):
-            needs += [plan.out_w / plan.crop_w, plan.out_h / plan.crop_h]
+            needs += [plan.out_w * k / plan.crop_w, plan.out_h * k / plan.crop_h]
         elif seg.mode == "split" and seg.zoom_h:
-            needs.append((plan.out_h / 2) / seg.zoom_h)
+            needs.append((plan.out_h * out_scale / 2) / seg.zoom_h)
     return float(min(1.0, max(needs)))
 
 
@@ -91,17 +92,20 @@ def _blend(dst: np.ndarray, src_bgra: np.ndarray, cx: int, cy: int) -> None:
 
 
 class Compositor:
-    def __init__(self, plan: ReframePlan, scale: float, emojis: list[EmojiEvent] | None = None):
+    def __init__(self, plan: ReframePlan, scale: float, emojis: list[EmojiEvent] | None = None,
+                 out_size: tuple[int, int] | None = None):
         self.plan = plan
         self.s = scale
-        self.ow, self.oh = plan.out_w, plan.out_h
+        self.ow, self.oh = out_size or (plan.out_w, plan.out_h)
         self.emojis = emojis or []
         self.emoji_renderer = EmojiRenderer() if self.emojis else None
 
-    def _track(self, img: np.ndarray, seg: PlanSegment, t: float) -> np.ndarray:
+    def _track(self, img: np.ndarray, seg: PlanSegment, t: float, zoom: float = 1.0) -> np.ndarray:
         cx, cy = self.plan.center_at(seg, t)
-        return _crop_resize(img, cx * self.s, cy * self.s, self.plan.crop_w * self.s, self.plan.crop_h * self.s,
-                            self.ow, self.oh)
+        cw, ch = self.plan.crop_w / zoom, self.plan.crop_h / zoom
+        if zoom != 1.0:
+            cy -= (self.plan.crop_h - ch) * 0.25  # beim Reinzoomen Gesicht (oberes Drittel) im Bild halten
+        return _crop_resize(img, cx * self.s, cy * self.s, cw * self.s, ch * self.s, self.ow, self.oh)
 
     def _blur(self, img: np.ndarray) -> np.ndarray:
         H, W = img.shape[:2]
@@ -133,23 +137,27 @@ class Compositor:
         cv2.rectangle(out, (0, half - 3), (self.ow, half + 3), (20, 20, 20), -1)
         return out
 
-    def frame(self, img: np.ndarray, t: float) -> np.ndarray:
+    def frame(self, img: np.ndarray, t: float, t_out: float | None = None, zoom: float = 1.0) -> np.ndarray:
+        """t = Zeit im Reframe-Plan (Quelle relativ zum Clip-Start), t_out = Zeit im fertigen Clip."""
+        t_out = t if t_out is None else t_out
         seg = self.plan.segment_at(t)
         if seg.mode == "fit":
             out = _cover(img, self.ow, self.oh)
         elif seg.mode == "blur":
             out = self._blur(img)
+            if zoom != 1.0:
+                out = _crop_resize(out, self.ow / 2, self.oh * 0.42, self.ow / zoom, self.oh / zoom, self.ow, self.oh)
         elif seg.mode == "split":
             out = self._split(img, seg, t)
         else:
-            out = self._track(img, seg, t)
+            out = self._track(img, seg, t, zoom)
         if self.emoji_renderer:
             for ev in self.emojis:
-                if ev.start <= t < ev.end:
+                if ev.start <= t_out < ev.end:
                     pic = self.emoji_renderer.image(ev.emoji, ev.size)
                     if pic is None:
                         continue
-                    age = t - ev.start
+                    age = t_out - ev.start
                     k = 0.55 + 0.45 * min(1.0, age / 0.15) + 0.08 * np.sin(min(1.0, age / 0.3) * np.pi)
                     if abs(k - 1.0) > 0.01:
                         pic = cv2.resize(pic, (max(1, int(pic.shape[1] * k)), max(1, int(pic.shape[0] * k))))
